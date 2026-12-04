@@ -1,5 +1,6 @@
 #include "ct/ct.h"
 #include "dat.h"
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -265,7 +266,7 @@ static char *
 readline(int fd)
 {
     char c = 0, p = 0;
-    static char buf[1024];
+    static char buf[4096]; // a full "stats" reply is about 2 KB
     fd_set rfd;
     struct timeval tv;
 
@@ -911,6 +912,116 @@ cttest_delayed_to_ready()
     mustsend(fd, "stats-tube default\r\n");
     ckrespsub(fd, "OK ");
     ckrespsub(fd, "\ntotal-jobs: 1\n");
+}
+
+// Sends "stats" and returns a copy of its YAML body; the caller frees it.
+static char *
+mustgetstats(int fd)
+{
+    mustsend(fd, "stats\r\n");
+    ckrespsub(fd, "OK ");
+    char *body = strdup(readline(fd));
+    assert(body);
+    return body;
+}
+
+// The value of an integer field of a stats body; fails the test when the field is missing.
+static int64
+statsint(const char *body, const char *name)
+{
+    char key[64];
+    snprintf(key, sizeof key, "\n%s: ", name);
+    const char *p = strstr(body, key);
+    assertf(p, "no \"%s\" in stats", name);
+    return strtoll(p + strlen(key), NULL, 10);
+}
+
+void
+cttest_stats_memory_jobs()
+{
+    int port = SERVER();
+    int fd = mustdiallocal(port);
+
+    char *st = mustgetstats(fd);
+    assertf(statsint(st, "memory-jobs") == 0, "no jobs yet");
+    assertf(statsint(st, "binlog-bytes") == 0, "no binlog");
+    assertf(statsint(st, "binlog-disk-total") == 0, "no binlog");
+    free(st);
+
+    mustsend(fd, "put 0 0 100 10\r\n");
+    mustsend(fd, "0123456789\r\n");
+    ckresp(fd, "INSERTED 1\r\n");
+    mustsend(fd, "peek 1\r\n");
+    ckresp(fd, "FOUND 1 10\r\n");
+    ckresp(fd, "0123456789\r\n");
+
+    // one job: its header plus the body with its CRLF; neither the peek copy nor the stats reply is counted
+    st = mustgetstats(fd);
+    int64 got = statsint(st, "memory-jobs");
+    assertf(got == (int64)(sizeof(Job) + 12), "memory-jobs %" PRId64 ", want %zu", got, sizeof(Job) + 12);
+    free(st);
+
+    mustsend(fd, "delete 1\r\n");
+    ckresp(fd, "DELETED\r\n");
+    st = mustgetstats(fd);
+    assertf(statsint(st, "memory-jobs") == 0, "the job is gone");
+    free(st);
+}
+
+void
+cttest_stats_system_memory()
+{
+    int port = SERVER();
+    int fd = mustdiallocal(port);
+    char *st = mustgetstats(fd);
+    int64 age = statsint(st, "system-stats-age");
+    assertf(age >= 0 && age < 5, "read at the first tick, age %" PRId64, age);
+#ifdef __linux__
+    int64 rss = statsint(st, "memory-rss");
+    int64 peak = statsint(st, "memory-rss-peak");
+    int64 total = statsint(st, "system-memory-total");
+    int64 avail = statsint(st, "system-memory-available");
+    assertf(rss > 0 && peak >= rss, "rss %" PRId64 " peak %" PRId64, rss, peak);
+    assertf(total > rss && avail > 0 && avail <= total, "available %" PRId64 " of %" PRId64, avail, total);
+#endif
+    free(st);
+}
+
+void
+cttest_stats_system_off()
+{
+    memstat_interval = 0; // -i0
+    int port = SERVER();
+    int fd = mustdiallocal(port);
+    char *st = mustgetstats(fd);
+    assertf(statsint(st, "system-stats-age") == -1, "never read");
+    assertf(statsint(st, "memory-rss") == 0, "never read");
+    assertf(statsint(st, "system-memory-total") == 0, "never read");
+    free(st);
+}
+
+void
+cttest_stats_binlog_figures()
+{
+    srv.wal.dir = ctdir();
+    srv.wal.use = 1;
+    int port = SERVER();
+    int fd = mustdiallocal(port);
+    mustsend(fd, "put 0 0 100 10\r\n");
+    mustsend(fd, "0123456789\r\n");
+    ckresp(fd, "INSERTED 1\r\n");
+
+    char *st = mustgetstats(fd);
+    int64 bytes = statsint(st, "binlog-bytes");
+    int64 maxsize = statsint(st, "binlog-max-size");
+    int64 files = statsint(st, "binlog-current-index") - statsint(st, "binlog-oldest-index") + 1;
+    assertf(bytes >= files * maxsize && bytes % maxsize == 0,
+            "binlog-bytes %" PRId64 " for %" PRId64 " files of %" PRId64, bytes, files, maxsize);
+    assertf(statsint(st, "binlog-alive-bytes") > 0, "the job's record is alive");
+    int64 dtotal = statsint(st, "binlog-disk-total");
+    int64 dfree = statsint(st, "binlog-disk-free");
+    assertf(dtotal > 0 && dfree >= 0 && dfree <= dtotal, "disk free %" PRId64 " of %" PRId64, dfree, dtotal);
+    free(st);
 }
 
 void

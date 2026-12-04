@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- stats: report memory and binlog-disk figures (REOL fork): memory-jobs (exact, live), binlog-bytes,
+  binlog-alive-bytes, binlog-disk-total/free, memory-rss(-peak), system-memory-total/available and
+  system-stats-age. The operating-system figures are read every -i seconds (default 60) in the server tick,
+  never while answering a command. New flag -i SECONDS (-i0 turns the readings off).
+
 ## [1.13] - 2023-03-12
 
 - maintenace fixes

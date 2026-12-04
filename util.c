@@ -115,6 +115,8 @@ usage(int code)
             "          max allowed is %d bytes\n"
             " -s BYTES set the size of each write-ahead log file (default is %d);\n"
             "          will be rounded up to a multiple of 4096 bytes\n"
+            " -i SECS  read memory and binlog-disk figures for stats every SECS seconds\n"
+            "          (default is 60); use -i0 to turn them off\n"
             " -v       show version information\n"
             " -V       increase verbosity\n"
             " -h       show this help\n",
@@ -179,6 +181,9 @@ optparse(Server *s, char **argv)
                     break;
                 case 's':
                     s->wal.filesize = parse_size_t(EARGF(flagusage("-s")));
+                    break;
+                case 'i':
+                    memstat_interval = (int64)parse_size_t(EARGF(flagusage("-i"))) * 1000000000;
                     break;
                 case 'c':
                     warnx("-c flag was removed. binlog is always compacted.");

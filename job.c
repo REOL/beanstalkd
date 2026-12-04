@@ -5,6 +5,8 @@
 
 static uint64 next_id = 1;
 
+uint64 job_bytes = 0;
+
 static int cur_prime = 0;
 
 static Job *all_jobs_init[12289] = {0};
@@ -132,6 +134,7 @@ make_job_with_id(uint32 pri, int64 delay, int64 ttr,
     j->r.ttr = ttr;
 
     store_job(j);
+    job_bytes += sizeof(Job) + body_size;
 
     TUBE_ASSIGN(j->tube, tube);
 
@@ -159,7 +162,10 @@ job_free(Job *j)
 {
     if (j) {
         TUBE_ASSIGN(j->tube, NULL);
-        if (j->r.state != Copy) job_hash_free(j);
+        if (j->r.state != Copy) {
+            job_hash_free(j);
+            job_bytes -= sizeof(Job) + j->r.body_size;
+        }
     }
 
     free(j);

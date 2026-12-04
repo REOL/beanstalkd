@@ -23,6 +23,7 @@ OFILES=\
 	file.o\
 	heap.o\
 	job.o\
+	memstat.o\
 	ms.o\
 	net.o\
 	primes.o\
@@ -37,6 +38,7 @@ OFILES=\
 TOFILES=\
 	testheap.o\
 	testjobs.o\
+	testmemstat.o\
 	testms.o\
 	testserv.o\
 	testutil.o\

@@ -300,6 +300,10 @@ Job *make_job_with_id(uint pri, int64 delay, int64 ttr,
                       int body_size, Tube *tube, uint64 id);
 void job_free(Job *j);
 
+// Bytes held by real jobs: sizeof(Job) + body, summed over every job (copies made for replies are not counted).
+// Kept by make_job_with_id and job_free; the stats command reports it as "memory-jobs".
+extern uint64 job_bytes;
+
 /* Lookup a job by job ID */
 Job *job_find(uint64 job_id);
 
@@ -495,3 +499,21 @@ struct Server {
 void srv_acquire_wal(Server *s);
 void srvserve(Server *s);
 void srvaccept(Server *s, int ev);
+
+// Memory and disk figures for the stats command (memstat.c). The operating system is read at most once every
+// memstat_interval nanoseconds, from prottick, never from a command: stats only copies these numbers, so it does not
+// wait on any I/O. All sizes in bytes; 0 where the platform does not report a figure.
+typedef struct Memstat Memstat;
+struct Memstat {
+    int64  checked_at;        // nanoseconds() of the last reading; 0 = never read
+    uint64 rss;               // resident memory of this process (Linux: VmRSS)
+    uint64 rss_peak;          // highest resident memory so far (Linux: VmHWM)
+    uint64 system_total;      // memory of the machine (Linux: MemTotal)
+    uint64 system_available;  // memory the kernel can still hand out without swapping (Linux: MemAvailable)
+    uint64 disk_total;        // filesystem holding the binlog directory; 0 without -b
+    uint64 disk_free;         // free space there for an unprivileged writer; 0 without -b
+};
+extern Memstat memstat;
+extern int64   memstat_interval;  // nanoseconds; -i SECONDS; 0 switches the readings off
+void  memstat_read(Memstat *m, const char *dir);
+int64 memstat_tick(int64 now, const char *dir);

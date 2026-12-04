@@ -70,6 +70,14 @@ and format of the `beanstalkd` protocol.
 
   (This option has no effect without `-b`.)
 
+* `-i` <seconds>:
+  Read the memory and binlog-disk figures reported by the `stats` command
+  (`memory-rss`, `memory-rss-peak`, `system-memory-total`,
+  `system-memory-available`, `binlog-disk-total`, `binlog-disk-free`) every
+  <seconds> seconds. The readings happen in the server's periodic tick, never
+  while answering a command: `stats` reports the last reading and its age in
+  `system-stats-age`. The default is 60; `-i0` turns the readings off.
+
 * `-u` <user>:
   Become the user <user> and its primary group.
 

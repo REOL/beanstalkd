@@ -184,6 +184,16 @@ size_t job_data_size_limit = JOB_DATA_SIZE_LIMIT_DEFAULT;
     "binlog-records-migrated: %" PRId64 "\n" \
     "binlog-records-written: %" PRId64 "\n" \
     "binlog-max-size: %d\n" \
+    "binlog-bytes: %" PRId64 "\n" \
+    "binlog-alive-bytes: %" PRId64 "\n" \
+    "binlog-disk-total: %" PRIu64 "\n" \
+    "binlog-disk-free: %" PRIu64 "\n" \
+    "memory-jobs: %" PRIu64 "\n" \
+    "memory-rss: %" PRIu64 "\n" \
+    "memory-rss-peak: %" PRIu64 "\n" \
+    "system-memory-total: %" PRIu64 "\n" \
+    "system-memory-available: %" PRIu64 "\n" \
+    "system-stats-age: %" PRId64 "\n" \
     "draining: %s\n" \
     "id: %s\n" \
     "hostname: \"%s\"\n" \
@@ -991,6 +1001,16 @@ fmt_stats(char *buf, size_t size, void *x)
                     s->wal.nmig,
                     s->wal.nrec,
                     s->wal.filesize,
+                    (int64) s->wal.nfile * s->wal.filesize,  /* binlog files are preallocated to filesize */
+                    s->wal.alive,
+                    memstat.disk_total,  /* memstat: last reading from prottick, no I/O here */
+                    memstat.disk_free,
+                    job_bytes,
+                    memstat.rss,
+                    memstat.rss_peak,
+                    memstat.system_total,
+                    memstat.system_available,
+                    memstat.checked_at ? (nanoseconds() - memstat.checked_at) / 1000000000 : (int64) -1,
                     drain_mode ? "true" : "false",
                     instance_hex,
                     node_info.nodename,
@@ -2193,6 +2213,12 @@ prottick(Server *s)
     }
 
     epollq_apply();
+
+    // Refresh the memory and disk figures for stats when due (memstat.c), and wake up for the next reading.
+    d = memstat_tick(now, s->wal.use ? s->wal.dir : NULL);
+    if (d > 0) {
+        period = min(period, d);
+    }
 
     return period;
 }

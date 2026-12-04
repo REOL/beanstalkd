@@ -673,6 +673,35 @@ they are not stored on disk with the -b flag.
  - "binlog-records-migrated" is the cumulative number of records written
    as part of compaction.
 
+ - "binlog-bytes" is the disk space used by the binlog files: the number of
+   files times binlog-max-size (each file is preallocated). 0 without a binlog.
+
+ - "binlog-alive-bytes" is the part of the binlog that still holds records of
+   live jobs. The rest is reclaimed by compaction.
+
+ - "binlog-disk-total" and "binlog-disk-free" are the size and the free space
+   (for an unprivileged writer) of the filesystem holding the binlog directory.
+   When the binlog cannot reserve space there, put answers OUT_OF_MEMORY.
+   0 without a binlog.
+
+ - "memory-jobs" is the memory held by jobs: for every job, its in-memory
+   header plus its body. Always exact and current.
+
+ - "memory-rss" and "memory-rss-peak" are the resident memory of this process
+   now and at its highest, in bytes (Linux: VmRSS and VmHWM). Memory freed by
+   deleted jobs is usually kept by the process and reused for new jobs, so
+   memory-rss can stay above memory-jobs.
+
+ - "system-memory-total" and "system-memory-available" are the memory of the
+   machine and what the kernel can still hand out without swapping, in bytes
+   (Linux: MemTotal and MemAvailable).
+
+ - "system-stats-age" is the number of seconds since memory-rss,
+   memory-rss-peak, system-memory-*, and binlog-disk-* were read. They are read
+   every -i seconds (default 60) in the server's tick, never while answering a
+   command. -1 if they have not been read (-i0). On systems other than Linux the
+   memory-rss and system-memory figures are 0.
+
  - "draining" is set to "true" if the server is in drain mode,
    "false" otherwise.
 
