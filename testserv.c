@@ -20,6 +20,7 @@
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <errno.h>
+#include <dirent.h>
 
 static int srvpid, size;
 
@@ -936,6 +937,25 @@ statsint(const char *body, const char *name)
     return strtoll(p + strlen(key), NULL, 10);
 }
 
+// Total size of the binlog files in dir, measured on disk.
+static int64
+binlogbytes(const char *dir)
+{
+    int64 total = 0;
+    DIR *d = opendir(dir);
+    assert(d);
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (strncmp(e->d_name, "binlog.", 7) == 0) {
+            char *p = fmtalloc("%s/%s", dir, e->d_name);
+            total += filesize(p);
+            free(p);
+        }
+    }
+    closedir(d);
+    return total;
+}
+
 void
 cttest_stats_memory_jobs()
 {
@@ -1013,14 +1033,66 @@ cttest_stats_binlog_figures()
 
     char *st = mustgetstats(fd);
     int64 bytes = statsint(st, "binlog-bytes");
-    int64 maxsize = statsint(st, "binlog-max-size");
-    int64 files = statsint(st, "binlog-current-index") - statsint(st, "binlog-oldest-index") + 1;
-    assertf(bytes >= files * maxsize && bytes % maxsize == 0,
-            "binlog-bytes %" PRId64 " for %" PRId64 " files of %" PRId64, bytes, files, maxsize);
+    assertf(bytes == binlogbytes(ctdir()), "binlog-bytes %" PRId64 ", on disk %" PRId64, bytes, binlogbytes(ctdir()));
     assertf(statsint(st, "binlog-alive-bytes") > 0, "the job's record is alive");
     int64 dtotal = statsint(st, "binlog-disk-total");
     int64 dfree = statsint(st, "binlog-disk-free");
     assertf(dtotal > 0 && dfree >= 0 && dfree <= dtotal, "disk free %" PRId64 " of %" PRId64, dfree, dtotal);
+    free(st);
+}
+
+// binlog-bytes stays equal to the files on disk while files fill up and are cut to what they hold, are removed once
+// their jobs are gone, and after a restart (files from the previous run are measured once, at startup).
+void
+cttest_stats_binlog_bytes_exact()
+{
+    int i;
+    char *st;
+    int64 got, want;
+
+    srv.wal.dir = ctdir();
+    srv.wal.use = 1;
+    srv.wal.filesize = 4096;
+    srv.wal.syncrate = 0;
+    srv.wal.wantsync = 1;
+
+    int port = SERVER();
+    int fd = mustdiallocal(port);
+    for (i = 1; i <= 200; i++) {  // about 7 files of 4 KB
+        char *exp = fmtalloc("INSERTED %d\r\n", i);
+        mustsend(fd, "put 0 0 100 50\r\n");
+        mustsend(fd, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n");
+        ckresp(fd, exp);
+        free(exp);
+    }
+    st = mustgetstats(fd);
+    got = statsint(st, "binlog-bytes");
+    want = binlogbytes(ctdir());
+    assertf(got == want, "after puts: binlog-bytes %" PRId64 ", on disk %" PRId64, got, want);
+    assertf(statsint(st, "binlog-current-index") > 3, "several files were written");
+    free(st);
+
+    for (i = 1; i <= 190; i++) {
+        char *c = fmtalloc("delete %d\r\n", i);
+        mustsend(fd, c);
+        ckresp(fd, "DELETED\r\n");
+        free(c);
+    }
+    st = mustgetstats(fd);
+    got = statsint(st, "binlog-bytes");
+    want = binlogbytes(ctdir());
+    assertf(got == want, "after deletes: binlog-bytes %" PRId64 ", on disk %" PRId64, got, want);
+    free(st);
+
+    kill_srvpid();
+    port = SERVER();
+    fd = mustdiallocal(port);
+    st = mustgetstats(fd);
+    got = statsint(st, "binlog-bytes");
+    want = binlogbytes(ctdir());
+    assertf(got == want, "after a restart: binlog-bytes %" PRId64 ", on disk %" PRId64, got, want);
+    got = statsint(st, "memory-jobs");
+    assertf(got == (int64)(10 * (sizeof(Job) + 52)), "10 jobs recovered: memory-jobs %" PRId64, got);
     free(st);
 }
 

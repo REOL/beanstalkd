@@ -63,6 +63,7 @@ walgc(Wal *w)
         }
 
         w->nfile--;
+        w->bytes -= f->size;
         unlink(f->path);
         free(f->path);
         free(f);
@@ -461,6 +462,10 @@ walread(Wal *w, Job *list, int min)
         }
 
         f->fd = fd;
+        struct stat st;
+        if (fstat(fd, &st) == 0) {
+            f->size = st.st_size;  /* a file from before the restart: its real size */
+        }
         fileadd(f, w);
         err |= fileread(f, list);
         if (close(fd) == -1)

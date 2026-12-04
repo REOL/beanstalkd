@@ -492,6 +492,7 @@ filewopen(File *f)
 
     f->fd = fd;
     f->iswopen = 1;
+    f->size = f->w->filesize;  /* preallocated by falloc above */
     fileincref(f);
     f->free = f->w->filesize - n;
     f->resv = 0;
@@ -560,6 +561,9 @@ filewclose(File *f)
         errno = 0;
         if (ftruncate(f->fd, f->w->filesize - f->free) != 0) {
             twarn("ftruncate");
+        } else {
+            f->w->bytes -= f->size - (f->w->filesize - f->free);
+            f->size = f->w->filesize - f->free;
         }
     }
     if (close(f->fd) == -1)
@@ -592,5 +596,6 @@ fileadd(File *f, Wal *w)
         w->head = f;
     }
     w->nfile++;
+    w->bytes += f->size;
     return w;
 }

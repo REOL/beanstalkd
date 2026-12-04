@@ -444,6 +444,7 @@ struct Wal {
     int64  alive; // bytes in use
     int64  nmig;  // migrations
     int64  nrec;  // records written ever
+    int64  bytes; // size of all binlog files on disk (stats binlog-bytes)
     int    wantsync; // do we sync to disk?
     int64  syncrate; // how often we sync to disk, in nanoseconds
     int64  lastsync;
@@ -467,6 +468,7 @@ struct File {
     int  resv;
     char *path;
     Wal  *w;
+    int64 size;   // bytes on disk; counted in w->bytes
 
     Job jlist;    // jobs written in this file
 };

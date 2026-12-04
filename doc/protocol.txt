@@ -673,8 +673,10 @@ they are not stored on disk with the -b flag.
  - "binlog-records-migrated" is the cumulative number of records written
    as part of compaction.
 
- - "binlog-bytes" is the disk space used by the binlog files: the number of
-   files times binlog-max-size (each file is preallocated). 0 without a binlog.
+ - "binlog-bytes" is the size of all binlog files on disk: the file being
+   written is preallocated to binlog-max-size, finished files are cut to what
+   they hold. Kept as a running total, so reading it costs no I/O. 0 without a
+   binlog.
 
  - "binlog-alive-bytes" is the part of the binlog that still holds records of
    live jobs. The rest is reclaimed by compaction.

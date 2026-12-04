@@ -1001,7 +1001,7 @@ fmt_stats(char *buf, size_t size, void *x)
                     s->wal.nmig,
                     s->wal.nrec,
                     s->wal.filesize,
-                    (int64) s->wal.nfile * s->wal.filesize,  /* binlog files are preallocated to filesize */
+                    s->wal.bytes,
                     s->wal.alive,
                     memstat.disk_total,  /* memstat: last reading from prottick, no I/O here */
                     memstat.disk_free,
